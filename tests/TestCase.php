@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace ErgiAliko\PowerSync\Tests;
 
 use ErgiAliko\PowerSync\PowerSyncServiceProvider;
+use ErgiAliko\PowerSync\Tests\Fixtures\TodosTable;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Schema;
 use Orchestra\Testbench\TestCase as Testbench;
 
 abstract class TestCase extends Testbench
@@ -24,9 +27,28 @@ abstract class TestCase extends Testbench
         (new Filesystem)->makeDirectory($this->storage.'/framework/views', recursive: true);
         $app->useStoragePath($this->storage);
 
-        $app['config']->set('database.default', 'testing');
+        $app['config']->set('database.default', env('DB_CONNECTION', 'testing'));
         $app['config']->set('powersync.url', 'https://test.powersync.journeyapps.com');
+        $app['config']->set('powersync.tables', ['todos' => TodosTable::class]);
         $app['config']->set('powersync.routes.middleware', ['api', 'auth']);
+    }
+
+    protected function defineDatabaseMigrations(): void
+    {
+        $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+
+        Schema::dropIfExists('todos');
+        Schema::create('todos', function (Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->string('description');
+            $table->boolean('completed')->default(false);
+            $table->date('due_on')->nullable();
+            $table->string('priority')->nullable();
+            $table->string('slug')->nullable()->unique();
+            $table->string('owner')->default('server');
+            $table->timestamps();
+            $table->softDeletes();
+        });
     }
 
     protected function tearDown(): void

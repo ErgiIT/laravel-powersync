@@ -13,4 +13,11 @@ abstract class SyncTable
 
     /** @var list<string> The only fields a device can set. */
     public array $writable = [];
+
+    /**
+     * Laravel validation rules. Only the fields the device sent are checked.
+     *
+     * @return array<string, mixed>
+     */
+    abstract public function rules(): array;
 }

@@ -4,55 +4,43 @@ declare(strict_types=1);
 
 namespace ErgiAliko\PowerSync\Upload;
 
-use ErgiAliko\PowerSync\SyncTable;
-use Illuminate\Support\Arr;
-use RuntimeException;
+use ErgiAliko\PowerSync\SyncErrors\SyncErrorRecorder;
+use Illuminate\Contracts\Auth\Authenticatable;
 
 class UploadProcessor
 {
-    public function __construct(private readonly TableRegistry $tables) {}
+    public function __construct(
+        private readonly TableRegistry $tables,
+        private readonly EntryApplier $applier,
+        private readonly SyncErrorRecorder $errors,
+    ) {}
 
     /**
-     * Anything not saved must throw until it can be recorded as a sync error:
-     * a 200 tells the device to delete the change from its queue.
+     * A change must be saved, recorded as a sync error, or throw. Returning normally tells the device
+     * to delete it from its queue.
      *
      * @param  list<mixed>  $batch
      */
-    public function process(array $batch): void
+    public function process(array $batch, Authenticatable $user): void
     {
         foreach ($batch as $payload) {
-            $this->apply(CrudEntry::fromPayload($payload));
+            try {
+                $entry = CrudEntry::fromPayload($payload);
+            } catch (RejectedEntry $e) {
+                $this->errors->unreadable($user, $payload, $e->getMessage());
+
+                continue;
+            }
+
+            $table = $this->tables->find($entry->table);
+
+            if ($table === null) {
+                $this->errors->skipped($user, $entry, 'This table does not accept uploads.');
+
+                continue;
+            }
+
+            $this->applier->apply($table, $entry, $user);
         }
-    }
-
-    private function apply(CrudEntry $entry): void
-    {
-        $table = $this->tables->find($entry->table)
-            ?? throw new RuntimeException("The table [{$entry->table}] is not listed in config/powersync.php.");
-
-        match ($entry->op) {
-            Operation::Put => $this->put($table, $entry),
-            default => throw new RuntimeException("{$entry->op->value} is not supported yet."),
-        };
-    }
-
-    private function put(SyncTable $table, CrudEntry $entry): void
-    {
-        $model = new $table->model;
-
-        $model->getConnection()->transaction(function () use ($model, $table, $entry): void {
-            // Without scopes: a soft-deleted or hidden row still owns the id, and inserting it again would fail for ever.
-            $row = $model->newQueryWithoutScopes()->lockForUpdate()->find($entry->id) ?? $model;
-
-            $row->forceFill(Arr::only($entry->data, $table->writable));
-
-            if (! $row->exists) {
-                $row->setAttribute($row->getKeyName(), $entry->id);
-            }
-
-            if (! $row->save()) {
-                throw new RuntimeException("A model event stopped [{$entry->table}] {$entry->id} from being saved.");
-            }
-        });
     }
 }

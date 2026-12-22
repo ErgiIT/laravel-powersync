@@ -170,6 +170,7 @@ class BackendConnector {
 | One field is invalid | Field dropped, sync error recorded, rest of the change saved | 200 |
 | A reference (`*_id`) is invalid | Field dropped (not nulled), sync error recorded | 200 |
 | Unknown table or missing `id` | Change skipped, sync error recorded | 200 |
+| The database refuses the change (e.g. a required column is empty) | Change skipped, sync error recorded with all its data | 200 |
 | Policy denies the change | Change skipped, sync error recorded | 200 |
 | `PATCH` on a row that doesn't exist | Change skipped, sync error recorded | 200 |
 | `DELETE` on a row that doesn't exist | Nothing to do | 200 |
@@ -197,6 +198,8 @@ presence rules like `required_with`, `required_without` or `required_if`. Those 
 - **Store absolute values.** Never increment or decrement a synced field on the server. The device sends the
   new value, and two retries of "+1" become "+2".
 - **Keep server-owned fields out of `$writable`:** owner, organization, created-by, totals the server works out.
+- **Give every text field the `string` rule.** Without it, an empty string is treated as `null`.
+- **Don't use the `unique` rule.** A retried upload would clash with its own row. Use a unique index instead.
 - **Soft-delete the record, hard-delete its link rows.** A soft-deleted pivot row syncs back to devices and
   blocks re-linking.
 
@@ -225,7 +228,7 @@ working with PowerSync's own demo client.
 
 - [x] Tokens and JWKS
 - [ ] Upload endpoint with `PUT` / `PATCH` / `DELETE`
-- [ ] Sync errors
+- [x] Sync errors
 - [ ] `PartialPayload` helpers
 - [ ] Policies on every write
 - [ ] Example app in Docker

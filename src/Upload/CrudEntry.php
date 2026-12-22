@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace ErgiAliko\PowerSync\Upload;
 
-use InvalidArgumentException;
-
 final readonly class CrudEntry
 {
     /** @param array<string, mixed> $data */
@@ -27,19 +25,19 @@ final readonly class CrudEntry
         $operation = is_string($op) ? Operation::tryFrom($op) : null;
 
         if ($operation === null) {
-            throw new InvalidArgumentException('An entry needs an op: PUT, PATCH or DELETE.');
+            throw new RejectedEntry('An entry needs an op: PUT, PATCH or DELETE.');
         }
 
         if (! is_string($table) || $table === '') {
-            throw new InvalidArgumentException('An entry needs a table name.');
+            throw new RejectedEntry('An entry needs a table name.');
         }
 
         if (! is_string($id) || $id === '') {
-            throw new InvalidArgumentException('An entry needs an id.');
+            throw new RejectedEntry('An entry needs an id.');
         }
 
         if (! is_array($data)) {
-            throw new InvalidArgumentException('The data of an entry must be an object.');
+            throw new RejectedEntry('The data of an entry must be an object.');
         }
 
         return new self($operation, $table, $id, $data);

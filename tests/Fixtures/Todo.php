@@ -12,5 +12,5 @@ class Todo extends Model
 {
     use HasUuids, SoftDeletes;
 
-    protected $casts = ['completed' => 'boolean'];
+    protected $casts = ['completed' => 'boolean', 'due_on' => 'date', 'priority' => Priority::class];
 }

@@ -24,6 +24,10 @@ class PowerSyncServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../config/powersync.php' => config_path('powersync.php'),
             ], 'powersync-config');
+
+            $this->publishesMigrations([
+                __DIR__.'/../database/migrations' => database_path('migrations'),
+            ], 'powersync-migrations');
         }
     }
 }

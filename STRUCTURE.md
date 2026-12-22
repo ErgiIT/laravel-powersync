@@ -7,7 +7,7 @@ laravel-powersync/
 ├── composer.json                    package name, PSR-4 autoload, Laravel auto-discovery
 ├── config/powersync.php             url, token lifetime, keys, route prefix + middleware, tables map
 ├── database/migrations/
-│   └── create_sync_errors_table.php
+│   └── 2026_01_01_000000_create_sync_errors_table.php
 ├── routes/powersync.php             token, jwks, upload routes
 ├── src/
 │   ├── PowerSyncServiceProvider.php registers config, routes, migration, commands
@@ -20,6 +20,7 @@ laravel-powersync/
 │   │   └── JwksController.php       GET jwks → public keys
 │   ├── Upload/
 │   │   ├── UploadController.php     validates the batch shape, hands it to the processor
+│   │   ├── RejectedEntry.php        exception: this change can never be saved, skip and record it
 │   │   ├── CrudEntry.php            one change: op, table, id, data (readonly value object)
 │   │   ├── Operation.php            enum: Put, Patch, Delete
 │   │   ├── UploadProcessor.php      applies entries in order, one DB transaction per entry
@@ -60,6 +61,9 @@ laravel-powersync/
   (the device should retry). Never 4xx for data inside a valid batch. A malformed batch (not JSON, no `batch`
   array) is the one 422: that is a bug in the app's connector, not user data.
 - **One DB transaction per entry, not per batch.** One failing entry must not undo the others.
+- **What counts as a data problem:** failed rules, a value a cast can't read, and database errors of SQLSTATE
+  class 22 (bad value) or 23 (constraint). Every other exception is a server failure: 500.
+- **A skipped change is kept whole** in `sync_errors.value`, so nothing the user typed is lost.
 - **Order matters.** Entries are applied in the order sent: a todo can be created and then patched in one batch.
 - **`PUT` is an upsert** by `id`. **`PATCH` never creates.** **`DELETE` of a missing row is a no-op.**
 - **Writable allowlist, not `$fillable`.** The model's `$fillable` serves the web app; `$writable` on the
