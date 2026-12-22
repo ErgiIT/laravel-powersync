@@ -48,6 +48,9 @@ php artisan migrate
 php artisan powersync:keys       # creates the RSA key pair used to sign tokens
 ```
 
+`powersync:keys` writes `storage/powersync-private.key`. Keep it out of git. If your server has no persistent
+disk, put the file's content in `POWERSYNC_PRIVATE_KEY` instead (line breaks can be written as `\n`).
+
 In the PowerSync dashboard (or your self-hosted config), set the JWKS URI to:
 
 ```
@@ -220,7 +223,7 @@ working with PowerSync's own demo client.
 
 ## Roadmap
 
-- [ ] Tokens and JWKS
+- [x] Tokens and JWKS
 - [ ] Upload endpoint with `PUT` / `PATCH` / `DELETE`
 - [ ] Sync errors
 - [ ] `PartialPayload` helpers

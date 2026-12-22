@@ -15,7 +15,7 @@ laravel-powersync/
 │   ├── PartialPayload.php           present / unchanged / clearing helpers, reject()
 │   ├── Auth/
 │   │   ├── TokenIssuer.php          signs a JWT: sub = user id, aud = POWERSYNC_URL, kid header
-│   │   ├── KeyStore.php             loads the RSA key pair, builds the JWKS document
+│   │   ├── KeyStore.php             loads the RSA private key, builds the JWKS document
 │   │   ├── TokenController.php      GET token → { token, powersync_url }
 │   │   └── JwksController.php       GET jwks → public keys
 │   ├── Upload/
@@ -34,7 +34,7 @@ laravel-powersync/
 │   │   └── EntryRejected.php
 │   ├── Console/
 │   │   ├── InstallCommand.php       powersync:install, publishes config + migration
-│   │   └── KeysCommand.php          powersync:keys, creates the key pair
+│   │   └── KeysCommand.php          powersync:keys, creates the private key
 │   └── Testing/
 │       └── InteractsWithPowerSync.php  postPowerSyncBatch() test helper
 ├── tests/
@@ -66,6 +66,7 @@ laravel-powersync/
   `SyncTable` is what the device may set. Anything else in `data` is ignored silently.
 - **Policies are required.** A table whose model has no policy is rejected at boot with a clear error, so
   nobody ships an upload endpoint where any user can write any row.
+- **Only the private key is stored.** The public key and the `kid` are worked out from it, so they can't mismatch.
 - **PHP enums are fine** (`Operation`). Keep `declare(strict_types=1)` in every file.
 
 ## Build order

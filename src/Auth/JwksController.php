@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace ErgiAliko\PowerSync\Auth;
 
+use Illuminate\Http\JsonResponse;
+
 class JwksController
 {
-    public function __invoke(): never
+    public function __invoke(KeyStore $keys): JsonResponse
     {
-        abort(501);
+        return new JsonResponse($keys->jwks());
     }
 }

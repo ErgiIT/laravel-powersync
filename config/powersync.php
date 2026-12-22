@@ -9,10 +9,8 @@ return [
     // Minutes. PowerSync does not accept tokens older than 60 minutes.
     'token_lifetime' => (int) env('POWERSYNC_TOKEN_LIFETIME', 5),
 
-    'keys' => [
-        'private' => env('POWERSYNC_PRIVATE_KEY'),
-        'public' => env('POWERSYNC_PUBLIC_KEY'),
-    ],
+    // PEM text, for servers without a persistent disk. When empty, the file made by powersync:keys is used.
+    'private_key' => env('POWERSYNC_PRIVATE_KEY'),
 
     'routes' => [
         'prefix' => 'api/powersync',
