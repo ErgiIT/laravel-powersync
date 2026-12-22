@@ -6,14 +6,15 @@ namespace ErgiAliko\PowerSync\Upload;
 
 use ErgiAliko\PowerSync\SyncErrors\SyncErrorRecorder;
 use ErgiAliko\PowerSync\SyncTable;
+use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Validation\Factory as ValidatorFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use RuntimeException;
 use TypeError;
 use ValueError;
 
@@ -21,28 +22,28 @@ class EntryApplier
 {
     public function __construct(
         private readonly ValidatorFactory $validator,
+        private readonly Gate $gate,
         private readonly SyncErrorRecorder $errors,
     ) {}
 
     public function apply(SyncTable $table, CrudEntry $entry, Authenticatable $user): void
     {
-        if ($entry->op !== Operation::Put) {
-            // Not a RejectedEntry: a 200 would make the device drop a change that is valid.
-            throw new RuntimeException("{$entry->op->value} is not supported yet.");
-        }
-
         /** @var array<string, string> $dropped field => message */
         $dropped = [];
         $skipped = null;
 
         try {
-            $fields = $this->validFields($table, $entry, $dropped);
+            if ($entry->op === Operation::Delete) {
+                $this->delete($table, $entry, $user);
+            } else {
+                $fields = $this->validFields($table, $entry, $dropped);
 
-            try {
-                $this->put($table, $entry, $fields, $dropped);
-            } catch (UniqueConstraintViolationException) {
-                // Another request may have just created this row. The second time it is found and updated.
-                $this->put($table, $entry, $fields, $dropped);
+                try {
+                    $this->save($table, $entry, $user, $fields, $dropped);
+                } catch (UniqueConstraintViolationException) {
+                    // Another request may have just created this row. The second time it is found and updated.
+                    $this->save($table, $entry, $user, $fields, $dropped);
+                }
             }
         } catch (RejectedEntry $e) {
             $skipped = $e->getMessage();
@@ -72,18 +73,29 @@ class EntryApplier
     {
         $fields = Arr::only($entry->data, $table->writable);
 
-        // Rules for fields that were not sent are left out: absent means unchanged, so `required` must not fail.
-        $rules = Arr::where(
-            $table->rules(),
-            fn (mixed $rule, string $key): bool => array_key_exists(Str::before($key, '.'), $fields),
-        );
+        $rules = $table->rules();
 
         foreach ($fields as $field => $value) {
-            if (is_string($value) && trim($value) === '' && isset($rules[$field]) && ! $this->isText($rules[$field])) {
+            $fieldRules = $rules[$field] ?? [];
+            $blank = is_string($value) && trim($value) === '';
+
+            if (in_array($field, $table->references, true)) {
+                // Only an explicit null on a nullable reference may unlink a row.
+                if ($blank || ($value === null && ! $this->hasRule($fieldRules, 'nullable'))) {
+                    $dropped[$field] = "The {$field} field can't be empty.";
+                    unset($fields[$field]);
+                }
+            } elseif ($blank && $fieldRules !== [] && ! $this->hasRule($fieldRules, 'string')) {
                 // Laravel skips most rules for a blank string, so '' would reach a date or uuid column and fail there.
                 $fields[$field] = null;
             }
         }
+
+        // Rules for fields that were not sent are left out: absent means unchanged, so `required` must not fail.
+        $rules = Arr::where(
+            $rules,
+            fn (mixed $rule, string $key): bool => array_key_exists(Str::before($key, '.'), $fields),
+        );
 
         foreach ($this->validator->make($fields, $rules)->errors()->messages() as $key => $messages) {
             $field = Str::before($key, '.');
@@ -93,22 +105,27 @@ class EntryApplier
         return array_diff_key($fields, $dropped);
     }
 
-    private function isText(mixed $rules): bool
+    private function hasRule(mixed $rules, string $name): bool
     {
-        return in_array('string', is_string($rules) ? explode('|', $rules) : Arr::wrap($rules), true);
+        return in_array($name, is_string($rules) ? explode('|', $rules) : Arr::wrap($rules), true);
     }
 
     /**
      * @param  array<string, mixed>  $fields
      * @param  array<string, string>  $dropped
      */
-    private function put(SyncTable $table, CrudEntry $entry, array $fields, array &$dropped): void
+    private function save(SyncTable $table, CrudEntry $entry, Authenticatable $user, array $fields, array &$dropped): void
     {
         $model = new $table->model;
 
-        $model->getConnection()->transaction(function () use ($model, $entry, $fields, &$dropped): void {
-            // Without scopes: a soft-deleted or hidden row still owns the id, and inserting it again would always fail.
-            $row = $model->newQueryWithoutScopes()->lockForUpdate()->find($entry->id) ?? $model;
+        $model->getConnection()->transaction(function () use ($model, $table, $entry, $user, $fields, &$dropped): void {
+            $stored = $this->findForUpdate($model, $entry);
+
+            if ($stored === null && $entry->op === Operation::Patch) {
+                throw new RejectedEntry('This row does not exist.');
+            }
+
+            $row = $stored === null ? $model : clone $stored;
 
             foreach ($fields as $field => $value) {
                 try {
@@ -119,14 +136,56 @@ class EntryApplier
                 }
             }
 
-            if (! $row->exists) {
+            if ($stored === null) {
                 $row->setAttribute($row->getKeyName(), $entry->id);
+                $table->creating($row, $user);
+                $this->authorize($user, 'create', $row);
+            } elseif ($row->isDirty()) {
+                // The stored row, not the changed one: a device must not pass the check with the values it sent.
+                $this->authorize($user, 'update', $stored);
+            } else {
+                // Often a retried create. The `update` policy may refuse it, but there is nothing to refuse.
+                return;
             }
 
             if (! $row->save()) {
                 throw new RejectedEntry('The app refused this change.');
             }
         });
+    }
+
+    private function delete(SyncTable $table, CrudEntry $entry, Authenticatable $user): void
+    {
+        $model = new $table->model;
+
+        $model->getConnection()->transaction(function () use ($model, $entry, $user): void {
+            $row = $this->findForUpdate($model, $entry);
+
+            if ($row === null || (method_exists($row, 'trashed') && $row->trashed())) {
+                return;
+            }
+
+            $this->authorize($user, 'delete', $row);
+
+            if (! $row->delete()) {
+                throw new RejectedEntry('The app refused this change.');
+            }
+        });
+    }
+
+    private function findForUpdate(Model $model, CrudEntry $entry): ?Model
+    {
+        // Without scopes: a soft-deleted or hidden row still owns the id, and inserting it again would always fail.
+        return $model->newQueryWithoutScopes()->lockForUpdate()->find($entry->id);
+    }
+
+    private function authorize(Authenticatable $user, string $ability, Model $row): void
+    {
+        $response = $this->gate->forUser($user)->inspect($ability, $row);
+
+        if ($response->denied()) {
+            throw new RejectedEntry($response->message() ?: 'You are not allowed to make this change.');
+        }
     }
 
     private function isCausedByData(QueryException $e): bool

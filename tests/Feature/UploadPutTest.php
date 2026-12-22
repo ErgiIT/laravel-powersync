@@ -32,7 +32,7 @@ it('updates an existing row and leaves fields that were not sent', function () {
 it('ignores fields that are not writable', function () {
     upload([putTodo(['description' => 'Buy milk', 'owner' => 'attacker', 'id' => OTHER_ID])])->assertOk();
 
-    expect(Todo::sole())->id->toBe(TODO_ID)->owner->toBe('server');
+    expect(Todo::sole())->id->toBe(TODO_ID)->owner->toBe('1');
 });
 
 it('applies entries in the order sent', function () {
@@ -61,20 +61,15 @@ it('updates a soft-deleted row without bringing it back', function () {
 });
 
 it('keeps the entries before a failing one', function () {
+    Todo::creating(fn (Todo $todo) => $todo->id === OTHER_ID ? throw new RuntimeException('Server failure') : null);
+
     upload([
         putTodo(['description' => 'Saved']),
-        ['op' => 'PATCH', 'table' => 'todos', 'id' => OTHER_ID, 'data' => []],
+        putTodo(['description' => 'Fails'], OTHER_ID),
     ])->assertServerError();
 
     expect(Todo::sole()->id)->toBe(TODO_ID);
 });
-
-it('never answers 200 for a change it did not save', function (mixed $entry) {
-    upload([$entry])->assertServerError();
-})->with([
-    'patch, not built yet' => [['op' => 'PATCH', 'table' => 'todos', 'id' => TODO_ID, 'data' => []]],
-    'delete, not built yet' => [['op' => 'DELETE', 'table' => 'todos', 'id' => TODO_ID]],
-]);
 
 it('answers 422 to a malformed batch', function (string $body) {
     $this->actingAs((new User)->forceFill(['id' => 1]))

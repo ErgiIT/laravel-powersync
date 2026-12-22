@@ -118,6 +118,26 @@ Register it in `config/powersync.php`:
 
 The key is the table name the device uses. A table that isn't listed is rejected and recorded.
 
+### Owners and policies
+
+The device never sets the owner of a row. Set it in `creating()`, which runs once, for new rows:
+
+```php
+public function creating(Model $model, Authenticatable $user): void
+{
+    $model->owner_id = $user->getAuthIdentifier();
+}
+```
+
+Every model in `tables` needs a [policy](https://laravel.com/docs/authorization#creating-policies). Without one the
+app stops with an error, so you can't forget it.
+
+- `create` gets the new row as an optional second argument, after `creating()` has run.
+- `update` gets the row as it is stored now, **not** with the values the device sent.
+- So `update` can't see that a todo is being moved to another user's list. Check that in the rule:
+  `Rule::exists('lists', 'id')->where('owner_id', auth()->id())`.
+- The message of `Response::deny('...')` is stored in the sync error.
+
 ## Connect the app
 
 The package adds two routes under your API middleware (configurable):
@@ -227,10 +247,10 @@ working with PowerSync's own demo client.
 ## Roadmap
 
 - [x] Tokens and JWKS
-- [ ] Upload endpoint with `PUT` / `PATCH` / `DELETE`
+- [x] Upload endpoint with `PUT` / `PATCH` / `DELETE`
 - [x] Sync errors
 - [ ] `PartialPayload` helpers
-- [ ] Policies on every write
+- [x] Policies on every write
 - [ ] Example app in Docker
 - [ ] Optional: tokens from a third-party JWT (Clerk, Auth0) instead of signing our own
 

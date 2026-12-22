@@ -68,7 +68,11 @@ laravel-powersync/
 - **`PUT` is an upsert** by `id`. **`PATCH` never creates.** **`DELETE` of a missing row is a no-op.**
 - **Writable allowlist, not `$fillable`.** The model's `$fillable` serves the web app; `$writable` on the
   `SyncTable` is what the device may set. Anything else in `data` is ignored silently.
-- **Policies are required.** A table whose model has no policy is rejected at boot with a clear error, so
+- **`update` is checked on the stored row,** before the device's values are applied. Otherwise a device could send
+  the values that make the check pass. An update that changes nothing is not checked, so a retried create is safe.
+- **`SyncTable::creating()` sets the owner** of a new row, before the `create` policy.
+- **Policies are required.** A table whose model has no policy is rejected at boot with a clear error (in the
+  console only when something is uploaded, or `make:policy` could not run), so
   nobody ships an upload endpoint where any user can write any row.
 - **Only the private key is stored.** The public key and the `kid` are worked out from it, so they can't mismatch.
 - **PHP enums are fine** (`Operation`). Keep `declare(strict_types=1)` in every file.

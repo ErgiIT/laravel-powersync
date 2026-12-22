@@ -99,7 +99,7 @@ it('tries again when another request creates the row first', function () {
     Todo::creating(function () use (&$raced) {
         if (! $raced) {
             $raced = true;
-            DB::table('todos')->insert(['id' => TODO_ID, 'description' => 'Other request']);
+            DB::table('todos')->insert(['id' => TODO_ID, 'description' => 'Other request', 'owner' => '1']);
         }
     });
 
