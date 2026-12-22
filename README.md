@@ -1,0 +1,242 @@
+# Laravel PowerSync
+
+A Laravel backend for [PowerSync](https://www.powersync.com) apps: it issues the tokens your app
+connects with, and applies the changes your app uploads, without losing data along the way.
+
+> **Status: in development, not released yet.** The API below is the plan and may change.
+
+## Why
+
+PowerSync syncs data down to the device. Your backend's job is to accept the changes the device sends back.
+That looks simple, and it is where offline-first apps lose data:
+
+- **A 422 blocks the queue.** The device retries the same failed change for ever, and every change after it
+  waits. One bad field can stop a user's whole app from syncing.
+- **The device sends only the fields that changed.** A rule like `required_with:unit` fails when only
+  `quantity` changed, because `unit` was left out, not because it's missing.
+- **Nulling a bad reference deletes a relationship.** `nullable|uuid` accepts `null`, so "clear the invalid
+  `list_id`" quietly unlinks the row.
+- **Devices retry.** The same upload can arrive twice. Applying it twice must give the same result.
+
+This package handles those cases for you, so each table only describes its own rules.
+
+## What it does
+
+- **Tokens:** a JWT endpoint for the PowerSync client and a JWKS endpoint for the PowerSync service.
+  Works with your existing Laravel auth (Sanctum, Passport, or a third-party JWT like Clerk or Auth0).
+- **Uploads:** one endpoint that applies a batch of `PUT` / `PATCH` / `DELETE` changes in order.
+- **Bad data doesn't block the queue:** an invalid field is dropped and recorded as a sync error. The rest of
+  the change is saved and the upload succeeds, so the device moves on.
+- **Partial-update helpers** to check one field against another when only one of them was sent.
+- **References are never nulled:** an invalid foreign key is dropped (absent means unchanged).
+- **Safe retries:** `PUT` is an upsert, `DELETE` of a missing row does nothing.
+- **Writes go through your policies:** every change is checked with Laravel's `create`, `update` and
+  `delete` policies before it is applied.
+
+## Requirements
+
+- PHP 8.2+ and Laravel 11 or newer
+- PostgreSQL (the database PowerSync replicates from)
+- PowerSync Cloud or a self-hosted PowerSync service
+
+## Install
+
+```bash
+composer require your-vendor/laravel-powersync
+php artisan powersync:install    # publishes config/powersync.php and the sync_errors migration
+php artisan migrate
+php artisan powersync:keys       # creates the RSA key pair used to sign tokens
+```
+
+In the PowerSync dashboard (or your self-hosted config), set the JWKS URI to:
+
+```
+https://your-app.test/api/powersync/jwks
+```
+
+and the audience to your PowerSync instance URL, which you also put in `.env`:
+
+```dotenv
+POWERSYNC_URL=https://your-instance.powersync.journeyapps.com
+```
+
+## Describe a table
+
+Each table your app uploads to gets one class. It says which model it writes, which fields the device may
+set, and how to validate them.
+
+```php
+namespace App\PowerSync;
+
+use App\Models\Todo;
+use Illuminate\Database\Eloquent\Model;
+use YourVendor\PowerSync\PartialPayload;
+use YourVendor\PowerSync\SyncTable;
+
+class TodosTable extends SyncTable
+{
+    public string $model = Todo::class;
+
+    // Only these fields can be written by the device. Everything else (owner, timestamps) is server-owned.
+    public array $writable = ['description', 'completed', 'completed_at', 'list_id'];
+
+    // Foreign keys: an invalid value is dropped, never set to null.
+    public array $references = ['list_id'];
+
+    public function rules(): array
+    {
+        return [
+            'description' => ['string', 'max:500'],
+            'completed' => ['boolean'],
+            'completed_at' => ['nullable', 'date'],
+            'list_id' => ['uuid', 'exists:lists,id'],
+        ];
+    }
+
+    // Checks that need the stored row: the device may have sent only one of two related fields.
+    public function validateWithExisting(PartialPayload $payload, ?Model $existing): void
+    {
+        $completed = $payload->valueOrStored('completed', $existing);
+
+        if ($payload->has('completed_at') && $payload->get('completed_at') !== null && ! $completed) {
+            $payload->reject('completed_at', 'A todo needs to be completed before it has a completion time.');
+        }
+    }
+}
+```
+
+Register it in `config/powersync.php`:
+
+```php
+'tables' => [
+    'todos' => App\PowerSync\TodosTable::class,
+],
+```
+
+The key is the table name the device uses. A table that isn't listed is rejected and recorded.
+
+## Connect the app
+
+The package adds two routes under your API middleware (configurable):
+
+| Route | Does |
+|---|---|
+| `GET /api/powersync/token` | Returns `{ "token": "...", "powersync_url": "..." }` for the signed-in user |
+| `POST /api/powersync/upload` | Applies `{ "batch": [ { "op", "table", "id", "data" } ] }` |
+| `GET /api/powersync/jwks` | Public keys for the PowerSync service (no auth) |
+
+A JavaScript connector looks like this:
+
+```js
+class BackendConnector {
+  async fetchCredentials() {
+    const res = await fetch('/api/powersync/token', { headers: authHeaders() });
+    if (!res.ok) throw new Error(`Token request failed: ${res.status}`);
+    const { token, powersync_url } = await res.json();
+    return { endpoint: powersync_url, token };
+  }
+
+  async uploadData(database) {
+    const transaction = await database.getNextCrudTransaction();
+    if (!transaction) return;
+
+    const batch = transaction.crud.map((entry) => ({
+      op: entry.op,
+      table: entry.table,
+      id: entry.id,
+      data: entry.opData,
+    }));
+
+    const res = await fetch('/api/powersync/upload', {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batch }),
+    });
+    // Only a server error is thrown, so PowerSync retries. Data problems come back as 200.
+    if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+
+    await transaction.complete();
+  }
+}
+```
+
+## How problems are handled
+
+| Problem | What happens | Response |
+|---|---|---|
+| One field is invalid | Field dropped, sync error recorded, rest of the change saved | 200 |
+| A reference (`*_id`) is invalid | Field dropped (not nulled), sync error recorded | 200 |
+| Unknown table or missing `id` | Change skipped, sync error recorded | 200 |
+| Policy denies the change | Change skipped, sync error recorded | 200 |
+| `PATCH` on a row that doesn't exist | Change skipped, sync error recorded | 200 |
+| `DELETE` on a row that doesn't exist | Nothing to do | 200 |
+| Database or server error | Nothing from that change is saved | 500, so the device retries |
+
+The device always moves on unless the server itself failed. Sync errors are stored in the `sync_errors`
+table (user, table, row id, operation, field, value, message), so you can show them to the user, for example
+by syncing them back down with PowerSync, or review them yourself.
+
+## Partial updates
+
+`PartialPayload` tells apart the three states a field can be in:
+
+| State | Meaning | Check |
+|---|---|---|
+| Sent with a value | Being changed | `$payload->has('unit')` |
+| Not sent | Unchanged: use the stored value | `$payload->valueOrStored('unit', $existing)` |
+| Sent as `null` / empty | Being cleared | `$payload->isClearing('unit')` |
+
+Use `isPresentOrUnchanged('field', $existing)` to ask "does this value exist after the change?", instead of
+presence rules like `required_with`, `required_without` or `required_if`. Those rules fail on partial updates.
+
+## Rules worth keeping
+
+- **Store absolute values.** Never increment or decrement a synced field on the server. The device sends the
+  new value, and two retries of "+1" become "+2".
+- **Keep server-owned fields out of `$writable`:** owner, organization, created-by, totals the server works out.
+- **Soft-delete the record, hard-delete its link rows.** A soft-deleted pivot row syncs back to devices and
+  blocks re-linking.
+
+## Testing
+
+```bash
+composer test
+```
+
+The package ships a test helper to send a batch as a device would:
+
+```php
+$this->actingAs($user)
+    ->postPowerSyncBatch([
+        ['op' => 'PATCH', 'table' => 'todos', 'id' => $todo->id, 'data' => ['completed' => true]],
+    ])
+    ->assertOk();
+```
+
+## Example app
+
+[`examples/todo-app`](examples/todo-app): Laravel, Postgres and a self-hosted PowerSync service in Docker,
+working with PowerSync's own demo client.
+
+## Roadmap
+
+- [ ] Tokens and JWKS
+- [ ] Upload endpoint with `PUT` / `PATCH` / `DELETE`
+- [ ] Sync errors
+- [ ] `PartialPayload` helpers
+- [ ] Policies on every write
+- [ ] Example app in Docker
+- [ ] Optional: tokens from a third-party JWT (Clerk, Auth0) instead of signing our own
+
+## Contributing
+
+Issues and pull requests are welcome. Please add a test for any bug you fix.
+
+## Need help?
+
+I build and review offline-first Laravel backends. If your PowerSync app loses data, gets stuck syncing, or
+you're planning one, get in touch: [your contact].
+
+## License
+
+MIT
