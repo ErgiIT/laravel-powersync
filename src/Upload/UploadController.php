@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace YourVendor\PowerSync\Upload;
+namespace ErgiAliko\PowerSync\Upload;
 
 class UploadController
 {

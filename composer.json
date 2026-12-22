@@ -1,5 +1,5 @@
 {
-    "name": "your-vendor/laravel-powersync",
+    "name": "ergialiko/laravel-powersync",
     "description": "A Laravel backend for PowerSync apps: tokens and an upload endpoint that never loses data.",
     "type": "library",
     "license": "MIT",
@@ -11,13 +11,13 @@
     },
     "autoload": {
         "psr-4": {
-            "YourVendor\\PowerSync\\": "src/"
+            "ErgiAliko\\PowerSync\\": "src/"
         }
     },
     "extra": {
         "laravel": {
             "providers": [
-                "YourVendor\\PowerSync\\PowerSyncServiceProvider"
+                "ErgiAliko\\PowerSync\\PowerSyncServiceProvider"
             ]
         }
     }

@@ -42,7 +42,7 @@ This package handles those cases for you, so each table only describes its own r
 ## Install
 
 ```bash
-composer require your-vendor/laravel-powersync
+composer require ergialiko/laravel-powersync
 php artisan powersync:install    # publishes config/powersync.php and the sync_errors migration
 php artisan migrate
 php artisan powersync:keys       # creates the RSA key pair used to sign tokens
@@ -70,8 +70,8 @@ namespace App\PowerSync;
 
 use App\Models\Todo;
 use Illuminate\Database\Eloquent\Model;
-use YourVendor\PowerSync\PartialPayload;
-use YourVendor\PowerSync\SyncTable;
+use ErgiAliko\PowerSync\PartialPayload;
+use ErgiAliko\PowerSync\SyncTable;
 
 class TodosTable extends SyncTable
 {

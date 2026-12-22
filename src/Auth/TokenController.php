@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace YourVendor\PowerSync\Auth;
+namespace ErgiAliko\PowerSync\Auth;
 
 class TokenController
 {

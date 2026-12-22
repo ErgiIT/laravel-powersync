@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace YourVendor\PowerSync;
+namespace ErgiAliko\PowerSync;
 
 use Illuminate\Support\ServiceProvider;
 
