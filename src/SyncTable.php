@@ -26,6 +26,12 @@ abstract class SyncTable
     abstract public function rules(): array;
 
     /**
+     * Checks that need the stored row, because the device may have sent only one of two related fields.
+     * Call `$payload->reject()` to drop a field. `$existing` is null for a new row.
+     */
+    public function validateWithExisting(PartialPayload $payload, ?Model $existing): void {}
+
+    /**
      * Set what the server owns on a new row, such as its owner. Runs before the `create` policy, and never on updates.
      */
     public function creating(Model $model, Authenticatable $user): void {}

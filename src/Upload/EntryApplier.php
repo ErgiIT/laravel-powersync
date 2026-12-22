@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ErgiAliko\PowerSync\Upload;
 
+use ErgiAliko\PowerSync\PartialPayload;
 use ErgiAliko\PowerSync\SyncErrors\SyncErrorRecorder;
 use ErgiAliko\PowerSync\SyncTable;
 use Illuminate\Contracts\Auth\Access\Gate;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Exceptions\MathException;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use TypeError;
@@ -125,26 +127,36 @@ class EntryApplier
                 throw new RejectedEntry('This row does not exist.');
             }
 
-            $row = $stored === null ? $model : clone $stored;
+            $base = $stored ?? $model;
+            $payload = new PartialPayload($this->castValues($base, $fields, $dropped));
+            $table->validateWithExisting($payload, $stored === null ? null : clone $stored);
+
+            $row = clone $base;
 
             foreach ($fields as $field => $value) {
-                try {
+                if ($payload->has($field)) {
                     $row->setAttribute($field, $value);
-                } catch (InvalidArgumentException|TypeError|ValueError) {
-                    // A cast (date, enum) could not read a value that the rules let through.
-                    $dropped[$field] = "The {$field} field has a value that can't be read.";
                 }
             }
+
+            $unchanged = $stored !== null && ! $row->isDirty();
 
             if ($stored === null) {
                 $row->setAttribute($row->getKeyName(), $entry->id);
                 $table->creating($row, $user);
                 $this->authorize($user, 'create', $row);
-            } elseif ($row->isDirty()) {
+            } elseif (! $unchanged || ($entry->op === Operation::Patch && $payload->rejected() !== [])) {
                 // The stored row, not the changed one: a device must not pass the check with the values it sent.
                 $this->authorize($user, 'update', $stored);
-            } else {
-                // Often a retried create. The `update` policy may refuse it, but there is nothing to refuse.
+            } elseif ($this->gate->forUser($user)->denies('update', $stored)) {
+                // A retried create. Its rejected fields were recorded the first time.
+                return;
+            }
+
+            // Only after the policy: these messages can say something about a row the user may not see.
+            $dropped += $payload->rejected();
+
+            if ($unchanged) {
                 return;
             }
 
@@ -152,6 +164,29 @@ class EntryApplier
                 throw new RejectedEntry('The app refused this change.');
             }
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $fields
+     * @param  array<string, string>  $dropped
+     * @return array<string, mixed>
+     */
+    private function castValues(Model $base, array $fields, array &$dropped): array
+    {
+        $values = [];
+
+        foreach ($fields as $field => $value) {
+            try {
+                $probe = clone $base;
+                $probe->setAttribute($field, $value);
+                $values[$field] = $probe->getAttribute($field);
+            } catch (InvalidArgumentException|MathException|TypeError|ValueError) {
+                // A cast (date, enum, decimal) could not read a value that the rules let through.
+                $dropped[$field] = "The {$field} field has a value that can't be read.";
+            }
+        }
+
+        return $values;
     }
 
     private function delete(SyncTable $table, CrudEntry $entry, Authenticatable $user): void

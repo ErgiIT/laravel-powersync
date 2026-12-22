@@ -206,9 +206,15 @@ by syncing them back down with PowerSync, or review them yourself.
 
 | State | Meaning | Check |
 |---|---|---|
-| Sent with a value | Being changed | `$payload->has('unit')` |
+| Sent (a value or `null`) | Being changed | `$payload->has('unit')` |
 | Not sent | Unchanged: use the stored value | `$payload->valueOrStored('unit', $existing)` |
 | Sent as `null` / empty | Being cleared | `$payload->isClearing('unit')` |
+
+`get()` and `valueOrStored()` return values with your model's casts applied, so a date the device sent and a stored
+date can be compared. A field that failed its rules counts as not sent.
+
+`reject('field', 'message')` drops that field and records the message. Reject a field the device sent: if it wasn't
+sent there is nothing to drop, so the message is recorded and the rest of the change is still saved.
 
 Use `isPresentOrUnchanged('field', $existing)` to ask "does this value exist after the change?", instead of
 presence rules like `required_with`, `required_without` or `required_if`. Those rules fail on partial updates.
@@ -249,7 +255,7 @@ working with PowerSync's own demo client.
 - [x] Tokens and JWKS
 - [x] Upload endpoint with `PUT` / `PATCH` / `DELETE`
 - [x] Sync errors
-- [ ] `PartialPayload` helpers
+- [x] `PartialPayload` helpers
 - [x] Policies on every write
 - [ ] Example app in Docker
 - [ ] Optional: tokens from a third-party JWT (Clerk, Auth0) instead of signing our own

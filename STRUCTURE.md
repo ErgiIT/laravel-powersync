@@ -46,6 +46,7 @@ laravel-powersync/
 │   │   ├── UploadDeleteTest.php     delete, missing row is a no-op
 │   │   ├── InvalidDataTest.php      bad field dropped + recorded, rest saved, 200
 │   │   ├── ReferencesTest.php       bad *_id dropped, never nulled
+│   │   ├── ValidateWithExistingTest.php  checks that need the stored row
 │   │   └── PolicyTest.php           denied change skipped + recorded
 │   └── Unit/
 │       └── PartialPayloadTest.php

@@ -58,11 +58,12 @@ it('drops an empty string for a field that is neither text nor nullable', functi
         ->and(SyncError::sole())->field->toBe('completed')->value->toBe('""');
 });
 
-it('drops a value that a cast cannot read', function () {
-    upload([putTodo(['description' => 'Buy milk', 'priority' => 'urgent'])])->assertOk();
+it('drops a value that a cast cannot read', function (string $field) {
+    upload([putTodo(['description' => 'Buy milk', $field => 'urgent'])])->assertOk();
 
-    expect(Todo::sole()->priority)->toBeNull()->and(SyncError::sole()->field)->toBe('priority');
-});
+    expect(Todo::sole())->description->toBe('Buy milk')->{$field}->toBeNull()
+        ->and(SyncError::sole()->field)->toBe($field);
+})->with(['priority', 'price']);
 
 it('skips a change the database refuses, keeps its data and goes on', function () {
     upload([

@@ -56,6 +56,8 @@ abstract class TestCase extends Testbench
             $table->uuid('id')->primary();
             $table->string('description');
             $table->boolean('completed')->default(false);
+            $table->dateTime('completed_at')->nullable();
+            $table->decimal('price')->nullable();
             $table->date('due_on')->nullable();
             $table->string('priority')->nullable();
             $table->string('slug')->nullable()->unique();
