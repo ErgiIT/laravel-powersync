@@ -47,6 +47,8 @@ laravel-powersync/
 │   │   ├── InvalidDataTest.php      bad field dropped + recorded, rest saved, 200
 │   │   ├── ReferencesTest.php       bad *_id dropped, never nulled
 │   │   ├── ValidateWithExistingTest.php  checks that need the stored row
+│   │   ├── EventsTest.php
+│   │   ├── InstallTest.php
 │   │   └── PolicyTest.php           denied change skipped + recorded
 │   └── Unit/
 │       └── PartialPayloadTest.php
@@ -86,5 +88,6 @@ laravel-powersync/
 4. `SyncTable` + `EntryApplier`: writable filter, rules, sync errors, `InvalidDataTest`.
 5. `PATCH`, `DELETE`, references, policies, their tests.
 6. `PartialPayload` + `validateWithExisting`.
-7. Test helper, then the example app in Docker against PowerSync's demo client.
-8. README check: every code sample in it runs.
+7. Test helper, `InstallCommand`, events.
+8. Example app in Docker against PowerSync's demo client.
+9. README check: every code sample in it runs.

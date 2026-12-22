@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace ErgiAliko\PowerSync\SyncErrors;
 
+use ErgiAliko\PowerSync\Events\EntryRejected;
 use ErgiAliko\PowerSync\Upload\CrudEntry;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Events\Dispatcher;
 
 class SyncErrorRecorder
 {
+    public function __construct(private readonly Dispatcher $events) {}
+
     public function field(Authenticatable $user, CrudEntry $entry, string $field, string $message): void
     {
         $this->record($user, $entry->table, $entry->id, $entry->op->value, $field, $entry->data[$field] ?? null, $message);
@@ -40,7 +44,7 @@ class SyncErrorRecorder
         $clean = fn (?string $text): ?string => $text === null ? null : str_replace("\0", '', $text);
 
         // A device can upload the same batch twice: that must not record the same problem twice.
-        SyncError::query()->firstOrCreate([
+        $error = SyncError::query()->firstOrCreate([
             'user_id' => (string) $user->getAuthIdentifier(),
             'table_name' => $clean($table),
             'row_id' => $clean($rowId),
@@ -49,5 +53,9 @@ class SyncErrorRecorder
             'value' => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'message' => $clean($message),
         ]);
+
+        if ($error->wasRecentlyCreated) {
+            $this->events->dispatch(new EntryRejected($error));
+        }
     }
 }

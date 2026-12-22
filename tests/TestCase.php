@@ -8,14 +8,18 @@ use ErgiAliko\PowerSync\PowerSyncServiceProvider;
 use ErgiAliko\PowerSync\Tests\Fixtures\Todo;
 use ErgiAliko\PowerSync\Tests\Fixtures\TodoPolicy;
 use ErgiAliko\PowerSync\Tests\Fixtures\TodosTable;
+use ErgiAliko\PowerSync\Testing\InteractsWithPowerSync;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
 use Orchestra\Testbench\TestCase as Testbench;
 
 abstract class TestCase extends Testbench
 {
+    use InteractsWithPowerSync;
+
     private string $storage;
 
     protected function getPackageProviders($app): array
@@ -67,6 +71,12 @@ abstract class TestCase extends Testbench
             $table->timestamps();
             $table->softDeletes();
         });
+    }
+
+    /** Public, because the functions in Pest.php call it from outside the class. */
+    public function uploadBatch(array $batch): TestResponse
+    {
+        return $this->postPowerSyncBatch($batch);
     }
 
     protected function tearDown(): void

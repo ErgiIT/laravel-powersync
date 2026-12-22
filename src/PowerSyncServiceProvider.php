@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ErgiAliko\PowerSync;
 
+use ErgiAliko\PowerSync\Console\InstallCommand;
 use ErgiAliko\PowerSync\Console\KeysCommand;
 use ErgiAliko\PowerSync\Upload\TableRegistry;
 use Illuminate\Support\ServiceProvider;
@@ -28,7 +29,7 @@ class PowerSyncServiceProvider extends ServiceProvider
         });
 
         if ($this->app->runningInConsole()) {
-            $this->commands([KeysCommand::class]);
+            $this->commands([InstallCommand::class, KeysCommand::class]);
 
             $this->publishes([
                 __DIR__.'/../config/powersync.php' => config_path('powersync.php'),

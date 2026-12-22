@@ -13,8 +13,7 @@ pest()->extend(TestCase::class)->in('Feature');
 
 function upload(array $batch, int $userId = 1): TestResponse
 {
-    return test()->actingAs((new User)->forceFill(['id' => $userId]))
-        ->postJson('/api/powersync/upload', ['batch' => $batch]);
+    return test()->actingAs((new User)->forceFill(['id' => $userId]))->uploadBatch($batch);
 }
 
 function putTodo(array $data, string $id = TODO_ID): array

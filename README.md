@@ -219,6 +219,16 @@ sent there is nothing to drop, so the message is recorded and the rest of the ch
 Use `isPresentOrUnchanged('field', $existing)` to ask "does this value exist after the change?", instead of
 presence rules like `required_with`, `required_without` or `required_if`. Those rules fail on partial updates.
 
+## Events
+
+| Event | Sent when | Has |
+|---|---|---|
+| `EntryApplied` | A change was saved | `$userId`, `$entry`, `$model` |
+| `EntryRejected` | A sync error was recorded | `$error` (a `SyncError`) |
+
+A retry that changes nothing sends no event. Events are sent after the change is saved, and only once: if a listener
+fails, the device's retry does not send the event again. Queue listeners that must not be missed.
+
 ## Rules worth keeping
 
 - **Store absolute values.** Never increment or decrement a synced field on the server. The device sends the
@@ -235,7 +245,16 @@ presence rules like `required_with`, `required_without` or `required_if`. Those 
 composer test
 ```
 
-The package ships a test helper to send a batch as a device would:
+The package ships a test helper to send a batch as a device would. Add the trait to your test case:
+
+```php
+use ErgiAliko\PowerSync\Testing\InteractsWithPowerSync;
+
+abstract class TestCase extends BaseTestCase
+{
+    use InteractsWithPowerSync;
+}
+```
 
 ```php
 $this->actingAs($user)

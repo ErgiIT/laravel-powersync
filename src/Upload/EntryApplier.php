@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace ErgiAliko\PowerSync\Upload;
 
+use ErgiAliko\PowerSync\Events\EntryApplied;
 use ErgiAliko\PowerSync\PartialPayload;
 use ErgiAliko\PowerSync\SyncErrors\SyncErrorRecorder;
 use ErgiAliko\PowerSync\SyncTable;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Validation\Factory as ValidatorFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -26,6 +28,7 @@ class EntryApplier
         private readonly ValidatorFactory $validator,
         private readonly Gate $gate,
         private readonly SyncErrorRecorder $errors,
+        private readonly Dispatcher $events,
     ) {}
 
     public function apply(SyncTable $table, CrudEntry $entry, Authenticatable $user): void
@@ -33,18 +36,19 @@ class EntryApplier
         /** @var array<string, string> $dropped field => message */
         $dropped = [];
         $skipped = null;
+        $changed = null;
 
         try {
             if ($entry->op === Operation::Delete) {
-                $this->delete($table, $entry, $user);
+                $changed = $this->delete($table, $entry, $user);
             } else {
                 $fields = $this->validFields($table, $entry, $dropped);
 
                 try {
-                    $this->save($table, $entry, $user, $fields, $dropped);
+                    $changed = $this->save($table, $entry, $user, $fields, $dropped);
                 } catch (UniqueConstraintViolationException) {
                     // Another request may have just created this row. The second time it is found and updated.
-                    $this->save($table, $entry, $user, $fields, $dropped);
+                    $changed = $this->save($table, $entry, $user, $fields, $dropped);
                 }
             }
         } catch (RejectedEntry $e) {
@@ -64,6 +68,11 @@ class EntryApplier
 
         if ($skipped !== null) {
             $this->errors->skipped($user, $entry, $skipped);
+        }
+
+        // Last, so a listener that fails can't stop the errors above from being recorded.
+        if ($changed !== null) {
+            $this->events->dispatch(new EntryApplied($user->getAuthIdentifier(), $entry, $changed));
         }
     }
 
@@ -115,12 +124,13 @@ class EntryApplier
     /**
      * @param  array<string, mixed>  $fields
      * @param  array<string, string>  $dropped
+     * @return Model|null The saved row, or null when nothing changed.
      */
-    private function save(SyncTable $table, CrudEntry $entry, Authenticatable $user, array $fields, array &$dropped): void
+    private function save(SyncTable $table, CrudEntry $entry, Authenticatable $user, array $fields, array &$dropped): ?Model
     {
         $model = new $table->model;
 
-        $model->getConnection()->transaction(function () use ($model, $table, $entry, $user, $fields, &$dropped): void {
+        return $model->getConnection()->transaction(function () use ($model, $table, $entry, $user, $fields, &$dropped): ?Model {
             $stored = $this->findForUpdate($model, $entry);
 
             if ($stored === null && $entry->op === Operation::Patch) {
@@ -150,19 +160,21 @@ class EntryApplier
                 $this->authorize($user, 'update', $stored);
             } elseif ($this->gate->forUser($user)->denies('update', $stored)) {
                 // A retried create. Its rejected fields were recorded the first time.
-                return;
+                return null;
             }
 
             // Only after the policy: these messages can say something about a row the user may not see.
             $dropped += $payload->rejected();
 
             if ($unchanged) {
-                return;
+                return null;
             }
 
             if (! $row->save()) {
                 throw new RejectedEntry('The app refused this change.');
             }
+
+            return $row;
         });
     }
 
@@ -189,15 +201,16 @@ class EntryApplier
         return $values;
     }
 
-    private function delete(SyncTable $table, CrudEntry $entry, Authenticatable $user): void
+    /** Returns the deleted row, or null when there was nothing to delete. */
+    private function delete(SyncTable $table, CrudEntry $entry, Authenticatable $user): ?Model
     {
         $model = new $table->model;
 
-        $model->getConnection()->transaction(function () use ($model, $entry, $user): void {
+        return $model->getConnection()->transaction(function () use ($model, $entry, $user): ?Model {
             $row = $this->findForUpdate($model, $entry);
 
             if ($row === null || (method_exists($row, 'trashed') && $row->trashed())) {
-                return;
+                return null;
             }
 
             $this->authorize($user, 'delete', $row);
@@ -205,6 +218,8 @@ class EntryApplier
             if (! $row->delete()) {
                 throw new RejectedEntry('The app refused this change.');
             }
+
+            return $row;
         });
     }
 
