@@ -24,6 +24,7 @@ abstract class TestCase extends Testbench
         (new Filesystem)->makeDirectory($this->storage.'/framework/views', recursive: true);
         $app->useStoragePath($this->storage);
 
+        $app['config']->set('database.default', 'testing');
         $app['config']->set('powersync.url', 'https://test.powersync.journeyapps.com');
         $app['config']->set('powersync.routes.middleware', ['api', 'auth']);
     }
