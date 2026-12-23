@@ -1,0 +1,11 @@
+config:
+  edition: 3
+
+# auth.user_id() is always text and Laravel's user ids are integers. Without the cast nothing matches, and there is no
+# error: the device just gets no rows. Leave the cast out if your user ids are UUIDs.
+streams:
+  my_lists:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM lists WHERE CAST(owner_id AS TEXT) = auth.user_id()
+      - SELECT * FROM todos WHERE list_id IN (SELECT id FROM lists WHERE CAST(owner_id AS TEXT) = auth.user_id())

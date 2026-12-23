@@ -1,0 +1,62 @@
+name: laravel-powersync-example
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: the temporary server that runs the init script listens only on a socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d app"]
+      interval: 2s
+      retries: 30
+
+  app:
+    build:
+      context: ../..
+      dockerfile: examples/todo-app/Dockerfile
+    environment:
+      APP_URL: http://localhost:8000
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_DATABASE: app
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      POWERSYNC_URL: http://localhost:8080
+      PHP_CLI_SERVER_WORKERS: 4
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8000/up"]
+      interval: 2s
+      retries: 60
+
+  powersync:
+    image: journeyapps/powersync-service:1.31.1
+    command: ["start", "-r", "unified"]
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      PS_DATABASE_URI: postgres://postgres:postgres@postgres:5432/app
+      PS_STORAGE_URI: postgres://postgres:postgres@postgres:5432/powersync_storage
+      PS_JWKS_URI: http://app:8000/api/powersync/jwks
+      PS_AUDIENCE: http://localhost:8080
+    volumes:
+      - ./powersync:/config:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      # The app's migrations create the tables and the publication that PowerSync reads.
+      app:
+        condition: service_healthy
+
+volumes:
+  postgres:

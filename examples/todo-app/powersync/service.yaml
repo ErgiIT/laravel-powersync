@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://unpkg.com/@powersync/service-schema@latest/json-schema/powersync-config.json
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_DATABASE_URI
+      sslmode: disable # local only
+
+# Postgres 14 or newer can hold the app's database and PowerSync's storage on one server.
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE_URI
+  sslmode: disable # local only
+
+port: 8080
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  jwks_uri: !env PS_JWKS_URI
+  # Must be the same as POWERSYNC_URL in Laravel.
+  audience: [!env PS_AUDIENCE]
+
+telemetry:
+  disable_telemetry_sharing: true

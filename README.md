@@ -63,6 +63,17 @@ and the audience to your PowerSync instance URL, which you also put in `.env`:
 POWERSYNC_URL=https://your-instance.powersync.journeyapps.com
 ```
 
+### Filter by user in your sync config
+
+`auth.user_id()` is always text, but Laravel's user ids are integers by default. Cast the column, or the device gets no
+rows and no error:
+
+```sql
+SELECT * FROM lists WHERE CAST(owner_id AS TEXT) = auth.user_id()
+```
+
+You don't need the cast if your user ids are UUIDs.
+
 ## Describe a table
 
 Each table your app uploads to gets one class. It says which model it writes, which fields the device may
@@ -276,7 +287,7 @@ working with PowerSync's own demo client.
 - [x] Sync errors
 - [x] `PartialPayload` helpers
 - [x] Policies on every write
-- [ ] Example app in Docker
+- [x] Example app in Docker
 - [ ] Optional: tokens from a third-party JWT (Clerk, Auth0) instead of signing our own
 
 ## Contributing
