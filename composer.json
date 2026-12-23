@@ -1,6 +1,7 @@
 {
     "name": "ergialiko/laravel-powersync",
     "description": "A Laravel backend for PowerSync apps: tokens and an upload endpoint that never loses data.",
+    "keywords": ["laravel", "powersync", "offline-first", "sync", "jwt"],
     "type": "library",
     "license": "MIT",
     "require": {
