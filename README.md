@@ -3,7 +3,7 @@
 A Laravel backend for [PowerSync](https://www.powersync.com) apps: it issues the tokens your app
 connects with, and applies the changes your app uploads, without losing data along the way.
 
-> **Status: in development, not released yet.** The API below is the plan and may change.
+> **Status: in development, not released yet.** The API may still change before the first release.
 
 ## Why
 
@@ -23,7 +23,7 @@ This package handles those cases for you, so each table only describes its own r
 ## What it does
 
 - **Tokens:** a JWT endpoint for the PowerSync client and a JWKS endpoint for the PowerSync service.
-  Works with your existing Laravel auth (Sanctum, Passport, or a third-party JWT like Clerk or Auth0).
+  Uses your existing Laravel auth: Sanctum by default, or any other guard you set in the config.
 - **Uploads:** one endpoint that applies a batch of `PUT` / `PATCH` / `DELETE` changes in order.
 - **Bad data doesn't block the queue:** an invalid field is dropped and recorded as a sync error. The rest of
   the change is saved and the upload succeeds, so the device moves on.
@@ -36,6 +36,8 @@ This package handles those cases for you, so each table only describes its own r
 ## Requirements
 
 - PHP 8.2+ and Laravel 11 or newer
+- [Sanctum](https://laravel.com/docs/sanctum) (`php artisan install:api`), or another auth guard set in
+  `config/powersync.php`
 - PostgreSQL (the database PowerSync replicates from)
 - PowerSync Cloud or a self-hosted PowerSync service
 
@@ -45,7 +47,7 @@ This package handles those cases for you, so each table only describes its own r
 composer require ergialiko/laravel-powersync
 php artisan powersync:install    # publishes config/powersync.php and the sync_errors migration
 php artisan migrate
-php artisan powersync:keys       # creates the RSA key pair used to sign tokens
+php artisan powersync:keys       # creates the RSA key used to sign tokens
 ```
 
 `powersync:keys` writes `storage/powersync-private.key`. Keep it out of git. If your server has no persistent
@@ -131,7 +133,8 @@ The key is the table name the device uses. A table that isn't listed is rejected
 
 ### Owners and policies
 
-The device never sets the owner of a row. Set it in `creating()`, which runs once, for new rows:
+The device never sets the owner of a row. Set it in your table class with `creating()`, which runs
+only for new rows (import `Illuminate\Contracts\Auth\Authenticatable`):
 
 ```php
 public function creating(Model $model, Authenticatable $user): void
@@ -151,7 +154,8 @@ app stops with an error, so you can't forget it.
 
 ## Connect the app
 
-The package adds two routes under your API middleware (configurable):
+The package adds three routes. `token` and `upload` need a signed-in user; you can change the prefix and
+middleware in `config/powersync.php`.
 
 | Route | Does |
 |---|---|
@@ -159,39 +163,66 @@ The package adds two routes under your API middleware (configurable):
 | `POST /api/powersync/upload` | Applies `{ "batch": [ { "op", "table", "id", "data" } ] }` |
 | `GET /api/powersync/jwks` | Public keys for the PowerSync service (no auth) |
 
-A JavaScript connector looks like this:
+In a JavaScript app, give PowerSync an authenticator (gets the token) and an upload function. This needs
+`@powersync/web` 2.6+, `@powersync/react-native` 2.4+, `@powersync/node` 1.3+ or `@powersync/capacitor` 0.10+.
 
 ```js
-class BackendConnector {
-  async fetchCredentials() {
-    const res = await fetch('/api/powersync/token', { headers: authHeaders() });
-    if (!res.ok) throw new Error(`Token request failed: ${res.status}`);
-    const { token, powersync_url } = await res.json();
-    return { endpoint: powersync_url, token };
+const API_URL = 'https://your-app.test/api/powersync';
+const POWERSYNC_URL = 'https://your-instance.powersync.journeyapps.com';
+
+// `getApiToken()` is yours: it returns the user's Sanctum token.
+const headers = async () => ({
+  Accept: 'application/json',
+  'Content-Type': 'application/json',
+  Authorization: `Bearer ${await getApiToken()}`,
+});
+
+class LaravelAuthenticator {
+  token = null;
+
+  // PowerSync calls this often, so the token is kept until PowerSync says it's no longer valid.
+  async resolveCredentials() {
+    if (!this.token) {
+      const res = await fetch(`${API_URL}/token`, { headers: await headers() });
+      if (!res.ok) throw new Error(`Token request failed: ${res.status}`);
+      this.token = (await res.json()).token;
+    }
+    return this.token;
   }
 
-  async uploadData(database) {
-    const transaction = await database.getNextCrudTransaction();
-    if (!transaction) return;
-
-    const batch = transaction.crud.map((entry) => ({
-      op: entry.op,
-      table: entry.table,
-      id: entry.id,
-      data: entry.opData,
-    }));
-
-    const res = await fetch('/api/powersync/upload', {
-      method: 'POST',
-      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ batch }),
-    });
-    // Only a server error is thrown, so PowerSync retries. Data problems come back as 200.
-    if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
-
-    await transaction.complete();
+  invalidateCredentials() {
+    this.token = null;
   }
 }
+
+async function uploadData({ database }) {
+  const transaction = await database.getNextCrudTransaction();
+  if (!transaction) return;
+
+  const batch = transaction.crud.map((entry) => ({
+    op: entry.op,
+    table: entry.table,
+    id: entry.id,
+    data: entry.opData,
+  }));
+
+  const res = await fetch(`${API_URL}/upload`, {
+    method: 'POST',
+    headers: await headers(),
+    body: JSON.stringify({ batch }),
+  });
+  // Throwing makes PowerSync retry. Data problems come back as 200, so they don't block the queue.
+  if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+
+  await transaction.complete();
+}
+
+// `db` is your PowerSyncDatabase.
+await db.connect({
+  powerSyncEndpoint: POWERSYNC_URL,
+  authenticator: new LaravelAuthenticator(),
+  upload: uploadData,
+});
 ```
 
 ## How problems are handled
@@ -252,10 +283,6 @@ fails, the device's retry does not send the event again. Queue listeners that mu
 
 ## Testing
 
-```bash
-composer test
-```
-
 The package ships a test helper to send a batch as a device would. Add the trait to your test case:
 
 ```php
@@ -292,7 +319,8 @@ working with PowerSync's own demo client.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please add a test for any bug you fix.
+Issues and pull requests are welcome. Please add a test for any bug you fix, and run the tests
+with `composer test`.
 
 ## Need help?
 
