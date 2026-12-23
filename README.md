@@ -325,8 +325,9 @@ with `composer test`.
 ## Need help?
 
 I build and review offline-first Laravel backends. If your PowerSync app loses data, gets stuck syncing, or
-you're planning one, get in touch
-[on LinkedIn](https://www.linkedin.com/in/ergi-aliko-611a5b1a1).
+you're planning one, get in touch:
+[ergialiko.ergialiko.workers.dev](https://ergialiko.ergialiko.workers.dev) or
+[LinkedIn](https://www.linkedin.com/in/ergi-aliko-611a5b1a1).
 
 ## License
 
