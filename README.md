@@ -3,7 +3,7 @@
 A Laravel backend for [PowerSync](https://www.powersync.com) apps: it issues the tokens your app
 connects with, and applies the changes your app uploads, without losing data along the way.
 
-> **Status: in development, not released yet.** The API may still change before the first release.
+> **Status: early release (0.x).** It works and is tested, but the API may still change before 1.0.
 
 ## Why
 
